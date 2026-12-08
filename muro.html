@@ -29,7 +29,8 @@
   .pantalla { position:relative; background:#000; border-radius:10px;
     overflow:hidden; aspect-ratio: 9/19.5; }
   .pantalla img { width:100%; height:100%; object-fit:cover; display:block;
-    touch-action:none; cursor:pointer; }
+    touch-action:none; cursor:pointer; visibility:hidden; }
+  .pantalla img.lista { visibility:visible; }
   .pantalla .esperando { position:absolute; inset:0; display:flex;
     align-items:center; justify-content:center; color:#9aa3b8; font-size:14px;
     text-align:center; padding:10px; }
@@ -117,8 +118,8 @@ function crearCuadrito(t) {
       <select class="pais" style="flex:1"></select>
     </div>
     <div class="pantalla">
-      <img alt="Pantalla">
-      <div class="esperando">Encendiendo el teléfono…<br>puede tardar 1 minuto</div>
+      <img alt="">
+      <div class="esperando">Encendiendo el teléfono…<br>la primera vez puede tardar varios minutos</div>
     </div>
     <div class="botones">
       <button class="secundario atras">◀ Atrás</button>
@@ -199,10 +200,24 @@ function crearCuadrito(t) {
     actualizarVacio();
   };
 
+  const creadoEn = Date.now();
   div._refrescar = () => {
-    if (!t.encendido) return;
+    if (!t.encendido) {
+      const minutos = (Date.now() - creadoEn) / 60000;
+      if (minutos > 5) {
+        esperando.innerHTML = 'Está tardando más de lo normal.<br>' +
+          'Revisa la virtualización: Ctrl+Shift+Esc → Rendimiento → CPU.<br>' +
+          'Si dice «Deshabilitada», hay que activarla una sola vez.';
+      } else if (minutos > 2) {
+        esperando.innerHTML = 'Sigue encendiendo…<br>la primera vez crea su disco y tarda más';
+      }
+      return;
+    }
     img.src = '/api/pantalla?serial=' + encodeURIComponent(t.serial) + '&t=' + Date.now();
-    img.onload = () => { esperando.style.display = 'none'; };
+    img.onload = () => {
+      esperando.style.display = 'none';
+      img.classList.add('lista');
+    };
   };
   return div;
 }

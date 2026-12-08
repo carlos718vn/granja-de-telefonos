@@ -84,17 +84,33 @@ def encender_telefono(avd: str, puerto: int, nombre: str = "",
 
 
 def arrancar_guardados() -> None:
+    """Enciende los teléfonos uno por uno: el siguiente arranca cuando el
+    anterior ya encendió. Encenderlos todos a la vez satura la PC y la
+    primera vez (creando el disco de cada teléfono) puede tardar minutos."""
     guardados = config.get("telefonos", [])
+    cola: list[tuple[str, int, str, str, str, str]] = []
     if guardados:
         for t in guardados:
             if t.get("avd") in nucleo.avds_existentes():
-                encender_telefono(t["avd"], int(t.get("puerto", PUERTO_BASE_EMULADOR)),
-                                  t.get("nombre", ""), t.get("correo", ""),
-                                  t.get("proxy", ""), t.get("pais", ""))
+                cola.append((t["avd"], int(t.get("puerto", PUERTO_BASE_EMULADOR)),
+                             t.get("nombre", ""), t.get("correo", ""),
+                             t.get("proxy", ""), t.get("pais", "")))
     else:
         for i, avd in enumerate(nucleo.avds_existentes()[:3]):
-            encender_telefono(avd, PUERTO_BASE_EMULADOR + 2 * i,
-                              nombre=f"Teléfono {i + 1}")
+            cola.append((avd, PUERTO_BASE_EMULADOR + 2 * i,
+                         f"Teléfono {i + 1}", "", "", ""))
+
+    def trabajo():
+        for avd, puerto, nombre, correo, proxy, pais in cola:
+            serial = encender_telefono(avd, puerto, nombre, correo, proxy, pais)
+            limite = time.time() + 300
+            while time.time() < limite:
+                with candado:
+                    estado = telefonos.get(serial, {})
+                if estado.get("encendido") or not estado.get("creando", True):
+                    break
+                time.sleep(3)
+    threading.Thread(target=trabajo, daemon=True).start()
 
 
 def siguiente_puerto() -> int:
