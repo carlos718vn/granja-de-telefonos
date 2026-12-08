@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Granja de Teléfonos</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, Arial, sans-serif;
+         background:#14161c; color:#eef1f6; }
+  header { position:sticky; top:0; z-index:5; background:#1d2029;
+           padding:10px 14px; border-bottom:1px solid #2c3040; }
+  h1 { font-size:19px; margin:0 0 8px; }
+  .barra { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button { background:#2e6ff2; color:#fff; border:0; border-radius:8px;
+           padding:8px 12px; font-size:14px; cursor:pointer; }
+  button.secundario { background:#343a4d; }
+  button:active { transform:scale(.97); }
+  input[type=text], select { background:#0f1116; color:#eef1f6;
+    border:1px solid #3a4054; border-radius:8px; padding:8px; font-size:14px; }
+  label.todos { background:#24304d; border:1px solid #2e6ff2; border-radius:8px;
+    padding:8px 10px; font-size:14px; cursor:pointer; user-select:none; }
+  #muro { display:flex; flex-wrap:wrap; gap:14px; padding:14px; }
+  .telefono { background:#1d2029; border:1px solid #2c3040; border-radius:14px;
+    padding:10px; width:272px; }
+  .telefono .cabecera input { width:100%; margin-bottom:6px; }
+  .telefono .cuenta { display:flex; gap:6px; margin-bottom:8px; }
+  .telefono .cuenta input { flex:1; min-width:0; }
+  .pantalla { position:relative; background:#000; border-radius:10px;
+    overflow:hidden; aspect-ratio: 9/19.5; }
+  .pantalla img { width:100%; height:100%; object-fit:cover; display:block;
+    touch-action:none; cursor:pointer; }
+  .pantalla .esperando { position:absolute; inset:0; display:flex;
+    align-items:center; justify-content:center; color:#9aa3b8; font-size:14px;
+    text-align:center; padding:10px; }
+  .botones { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .botones button { flex:1; padding:7px 4px; font-size:13px; }
+  .estado { font-size:12px; color:#9aa3b8; margin-top:6px; }
+  #registro { margin:0 14px 14px; background:#0f1116; border:1px solid #2c3040;
+    border-radius:10px; padding:10px; font-family:Consolas, monospace;
+    font-size:12.5px; height:110px; overflow:auto; white-space:pre-wrap; }
+  .vacio { padding:30px; text-align:center; color:#9aa3b8; font-size:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📱 Granja de Teléfonos</h1>
+  <div class="barra">
+    <button id="agregar">➕ Agregar teléfono</button>
+    <label class="todos"><input type="checkbox" id="todos" checked>
+      ⚡ Todos a la vez</label>
+    <input type="text" id="paquete" value="com.bancaloteria" size="18"
+      title="Paquete de tu aplicación">
+    <button id="abrir-todos">Abrir app en todos</button>
+    <input type="text" id="texto" placeholder="Texto para escribir" size="16">
+    <button class="secundario" id="enviar-texto">Enviar texto</button>
+    <input type="text" id="boton-texto" placeholder="Botón (ej. Entrar)" size="14">
+    <button class="secundario" id="tocar-boton">Tocar botón</button>
+    <label class="secundario" style="background:#343a4d;border-radius:8px;padding:8px 12px;cursor:pointer">
+      Instalar APK
+      <input type="file" id="apk" accept=".apk" hidden>
+    </label>
+    <select id="secuencia"></select>
+    <button class="secundario" id="ejecutar-secuencia">▶ Secuencia en todos</button>
+    <button class="secundario" id="buscar-actualizacion">🔄 Buscar actualización</button>
+  </div>
+</header>
+
+<div id="muro"></div>
+<div class="vacio" id="vacio">Todavía no hay teléfonos. Pulsa «Agregar teléfono».</div>
+<div id="registro"></div>
+
+<script>
+const muro = document.getElementById('muro');
+const registro = document.getElementById('registro');
+let telefonos = [];
+let paises = [''];
+
+function log(texto) {
+  registro.textContent += texto + "\n";
+  registro.scrollTop = registro.scrollHeight;
+}
+
+async function api(ruta, datos) {
+  const r = await fetch(ruta, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(datos || {})
+  });
+  return r.json().catch(() => ({}));
+}
+
+function seriales(destino) {
+  if (document.getElementById('todos').checked || !destino) {
+    return telefonos.filter(t => t.encendido).map(t => t.serial);
+  }
+  return [destino];
+}
+
+function crearCuadrito(t) {
+  const div = document.createElement('div');
+  div.className = 'telefono';
+  div.id = 'tel-' + t.serial;
+  div.innerHTML = `
+    <div class="cabecera">
+      <input type="text" class="nombre" value="${t.nombre || ''}" placeholder="Nombre del teléfono">
+    </div>
+    <div class="cuenta">
+      <input type="text" class="correo" value="${t.correo || ''}" placeholder="Correo / cuenta">
+      <button class="secundario guardar">Guardar</button>
+    </div>
+    <div class="cuenta">
+      <input type="text" class="proxy" value="${t.proxy || ''}"
+        placeholder="Proxy para IP distinta (opcional)">
+    </div>
+    <div class="cuenta">
+      <select class="pais" style="flex:1"></select>
+    </div>
+    <div class="pantalla">
+      <img alt="Pantalla">
+      <div class="esperando">Encendiendo el teléfono…<br>puede tardar 1 minuto</div>
+    </div>
+    <div class="botones">
+      <button class="secundario atras">◀ Atrás</button>
+      <button class="secundario inicio">● Inicio</button>
+      <button class="secundario recientes">▦ Apps</button>
+    </div>
+    <div class="botones">
+      <button class="abrir">Abrir app</button>
+      <button class="secundario captura">Captura</button>
+      <button class="secundario quitar">Apagar</button>
+    </div>
+    <div class="estado"></div>`;
+
+  const img = div.querySelector('img');
+  const esperando = div.querySelector('.esperando');
+  const estado = div.querySelector('.estado');
+  estado.textContent = t.serial;
+
+  const selPais = div.querySelector('.pais');
+  selPais.innerHTML = paises.map(p =>
+    `<option value="${p}" ${p === (t.pais || '') ? 'selected' : ''}>` +
+    `${p === '' ? 'País: el tuyo (sin cambiar)' : 'País: ' + p}</option>`).join('');
+
+  let inicio = null;
+  img.addEventListener('pointerdown', e => {
+    const r = img.getBoundingClientRect();
+    inicio = {
+      x: (e.clientX - r.left) / r.width * (img.naturalWidth || 1080),
+      y: (e.clientY - r.top) / r.height * (img.naturalHeight || 2400)
+    };
+  });
+  img.addEventListener('pointerup', e => {
+    if (!inicio) return;
+    const r = img.getBoundingClientRect();
+    const x2 = (e.clientX - r.left) / r.width * (img.naturalWidth || 1080);
+    const y2 = (e.clientY - r.top) / r.height * (img.naturalHeight || 2400);
+    const destino = seriales(t.serial);
+    if (Math.abs(x2 - inicio.x) < 25 && Math.abs(y2 - inicio.y) < 25) {
+      api('/api/tocar', {seriales: destino, x: Math.round(inicio.x), y: Math.round(inicio.y)});
+      log(`Clic en ${destino.length} teléfono(s)`);
+    } else {
+      api('/api/deslizar', {seriales: destino,
+        x1: Math.round(inicio.x), y1: Math.round(inicio.y),
+        x2: Math.round(x2), y2: Math.round(y2)});
+      log(`Deslizar en ${destino.length} teléfono(s)`);
+    }
+    inicio = null;
+  });
+
+  div.querySelector('.guardar').onclick = async () => {
+    const r = await api('/api/guardar', {
+      serial: t.serial,
+      nombre: div.querySelector('.nombre').value,
+      correo: div.querySelector('.correo').value,
+      proxy: div.querySelector('.proxy').value,
+      pais: div.querySelector('.pais').value
+    });
+    log(`Guardado: ${div.querySelector('.nombre').value}` +
+        (r.reiniciando ? ' (reiniciando con su proxy nuevo…)' : ''));
+  };
+  div.querySelector('.atras').onclick = () =>
+    api('/api/tecla', {seriales: seriales(t.serial), codigo: '4'});
+  div.querySelector('.inicio').onclick = () =>
+    api('/api/tecla', {seriales: seriales(t.serial), codigo: '3'});
+  div.querySelector('.recientes').onclick = () =>
+    api('/api/tecla', {seriales: seriales(t.serial), codigo: '187'});
+  div.querySelector('.abrir').onclick = () =>
+    api('/api/abrir', {seriales: seriales(t.serial),
+      paquete: document.getElementById('paquete').value});
+  div.querySelector('.captura').onclick = async () => {
+    const r = await api('/api/captura', {seriales: [t.serial]});
+    log('Captura guardada: ' + (r.capturas?.[t.serial] || 'falló'));
+  };
+  div.querySelector('.quitar').onclick = async () => {
+    await api('/api/quitar', {serial: t.serial});
+    div.remove();
+    telefonos = telefonos.filter(x => x.serial !== t.serial);
+    actualizarVacio();
+  };
+
+  div._refrescar = () => {
+    if (!t.encendido) return;
+    img.src = '/api/pantalla?serial=' + encodeURIComponent(t.serial) + '&t=' + Date.now();
+    img.onload = () => { esperando.style.display = 'none'; };
+  };
+  return div;
+}
+
+function actualizarVacio() {
+  document.getElementById('vacio').style.display =
+    telefonos.length ? 'none' : 'block';
+}
+
+async function refrescarEstado() {
+  try {
+    const r = await fetch('/api/estado');
+    const datos = await r.json();
+    if (datos.paises) paises = datos.paises;
+    const previos = new Map(telefonos.map(t => [t.serial, t]));
+    telefonos = datos.telefonos;
+    for (const t of telefonos) {
+      let div = document.getElementById('tel-' + t.serial);
+      if (!div) {
+        div = crearCuadrito(t);
+        muro.appendChild(div);
+      }
+      const anterior = previos.get(t.serial);
+      if (t.encendido && (!anterior || !anterior.encendido)) {
+        log(`📱 ${t.nombre} encendido y listo`);
+      }
+      div._refrescar && div._refrescar();
+    }
+    const sel = document.getElementById('secuencia');
+    if (sel.options.length !== datos.secuencias.length) {
+      sel.innerHTML = datos.secuencias.map(s => `<option>${s}</option>`).join('');
+    }
+    actualizarVacio();
+  } catch (e) { /* el servidor sigue arrancando */ }
+}
+
+document.getElementById('agregar').onclick = async () => {
+  log('Creando y encendiendo un teléfono nuevo…');
+  await api('/api/agregar', {});
+  refrescarEstado();
+};
+document.getElementById('buscar-actualizacion').onclick = async () => {
+  log('Buscando actualización…');
+  const r = await api('/api/actualizar', {});
+  if (r.actualizado) {
+    log(`Nueva versión ${r.version}: actualizando y reiniciando la Granja…`);
+    setTimeout(() => location.reload(), 6000);
+  } else {
+    log(`Ya tienes la última versión (${r.version || ''}).`);
+  }
+};
+document.getElementById('abrir-todos').onclick = async () => {
+  const r = await api('/api/abrir', {todos: true,
+    paquete: document.getElementById('paquete').value});
+  log(`App abierta en ${r.telefonos} teléfono(s)`);
+};
+document.getElementById('enviar-texto').onclick = async () => {
+  const texto = document.getElementById('texto').value;
+  const r = await api('/api/texto', {todos: document.getElementById('todos').checked,
+    seriales: seriales(null), texto});
+  log(`Texto enviado a ${r.telefonos} teléfono(s)`);
+};
+document.getElementById('tocar-boton').onclick = async () => {
+  const texto = document.getElementById('boton-texto').value;
+  const r = await api('/api/tocar-texto', {seriales: seriales(null), texto});
+  log(`Tocando «${texto}» en ${r.telefonos} teléfono(s)`);
+};
+document.getElementById('apk').onchange = async (e) => {
+  const archivo = e.target.files[0];
+  if (!archivo) return;
+  log(`Instalando ${archivo.name} en todos…`);
+  const r = await fetch('/api/instalar', {
+    method: 'POST',
+    headers: {'X-Nombre-Archivo': archivo.name},
+    body: archivo
+  });
+  const datos = await r.json();
+  log('Instalación: ' + JSON.stringify(datos.resultados));
+};
+document.getElementById('ejecutar-secuencia').onclick = async () => {
+  const nombre = document.getElementById('secuencia').value;
+  const r = await api('/api/secuencia', {todos: true, nombre});
+  log(`Secuencia «${nombre}» corriendo en ${r.telefonos} teléfono(s)`);
+};
+
+refrescarEstado();
+setInterval(refrescarEstado, 3000);
+setInterval(() => {
+  for (const t of telefonos) {
+    const div = document.getElementById('tel-' + t.serial);
+    if (div && div._refrescar) div._refrescar();
+  }
+}, 900);
+log('Granja lista. Tus teléfonos aparecen solos cuando enciendan.');
+</script>
+</body>
+</html>
