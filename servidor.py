@@ -320,6 +320,14 @@ class Manejador(BaseHTTPRequestHandler):
         elif ruta == "/api/detener-secuencia":
             ejecutor.detener = True
             self._json({"ok": True})
+        elif ruta == "/api/apagar-todo":
+            self._json({"ok": True})
+            def apagado():
+                for s in list(telefonos.keys()):
+                    nucleo.apagar_emulador(adb, s)
+                time.sleep(1)
+                os._exit(0)
+            threading.Thread(target=apagado, daemon=True).start()
         elif ruta == "/api/actualizar":
             import actualizador
             hay, remota = actualizador.hay_actualizacion()
@@ -351,15 +359,69 @@ class Manejador(BaseHTTPRequestHandler):
         self._json({"ok": True, "resultados": resultados})
 
 
+def abrir_ventana_app(url: str) -> bool:
+    """Abre la Granja en su propia ventana de aplicación (sin barra de
+    direcciones ni pestañas), como un programa normal de Windows."""
+    if os.name != "nt":
+        return False
+    import subprocess
+    candidatos = [
+        Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft" / "Edge"
+        / "Application" / "msedge.exe",
+        Path(os.environ.get("ProgramFiles", "")) / "Microsoft" / "Edge"
+        / "Application" / "msedge.exe",
+        Path(os.environ.get("ProgramFiles", "")) / "Google" / "Chrome"
+        / "Application" / "chrome.exe",
+        Path(os.environ.get("ProgramFiles(x86)", "")) / "Google" / "Chrome"
+        / "Application" / "chrome.exe",
+    ]
+    for navegador in candidatos:
+        if navegador.exists():
+            subprocess.Popen(
+                [str(navegador), f"--app={url}", "--window-size=1450,920"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+    return False
+
+
+def crear_acceso_directo() -> bool:
+    """Deja el ícono «Granja de Teléfonos» en el Escritorio (una sola vez)."""
+    if os.name != "nt":
+        return False
+    import subprocess
+    escritorio = Path(os.environ.get("USERPROFILE", "")) / "Desktop"
+    acceso = escritorio / "Granja de Teléfonos.lnk"
+    if acceso.exists() or not escritorio.exists():
+        return False
+    lanzador = BASE.parent / "Granja de Telefonos.bat"
+    guion = (
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut("
+        f"'{acceso}'); $s.TargetPath='{lanzador}'; "
+        f"$s.WorkingDirectory='{BASE.parent}'; "
+        "$s.IconLocation='imageres.dll,89'; $s.Save()")
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-Command", guion], timeout=30,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return acceso.exists()
+    except Exception:
+        return False
+
+
 def main() -> None:
     if not nucleo.motor_instalado():
         registrar("El motor Android aún no está instalado. "
                   "Corre primero la instalación (arranque.py lo hace solo).")
+    crear_acceso_directo()
     arrancar_guardados()
     servidor = ThreadingHTTPServer(("127.0.0.1", PUERTO_WEB), Manejador)
     url = f"http://127.0.0.1:{PUERTO_WEB}"
     registrar(f"Granja abierta en {url}")
-    threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    def abrir():
+        if not abrir_ventana_app(url):
+            webbrowser.open(url)
+    threading.Timer(1.2, abrir).start()
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

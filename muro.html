@@ -64,6 +64,7 @@
     <select id="secuencia"></select>
     <button class="secundario" id="ejecutar-secuencia">▶ Secuencia en todos</button>
     <button class="secundario" id="buscar-actualizacion">🔄 Buscar actualización</button>
+    <button class="secundario" id="cerrar-granja">⏻ Cerrar la Granja</button>
   </div>
 </header>
 
@@ -258,6 +259,14 @@ document.getElementById('agregar').onclick = async () => {
   log('Creando y encendiendo un teléfono nuevo…');
   await api('/api/agregar', {});
   refrescarEstado();
+};
+document.getElementById('cerrar-granja').onclick = async () => {
+  if (!confirm('¿Cerrar la Granja? Se apagan todos los teléfonos.')) return;
+  log('Apagando los teléfonos y cerrando la Granja…');
+  await api('/api/apagar-todo', {});
+  document.body.innerHTML = '<div class="vacio">Granja cerrada. ' +
+    'Puedes cerrar esta ventana. Para abrirla otra vez, usa el ícono ' +
+    '«Granja de Teléfonos» de tu Escritorio.</div>';
 };
 document.getElementById('buscar-actualizacion').onclick = async () => {
   log('Buscando actualización…');
