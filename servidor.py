@@ -51,9 +51,24 @@ def guardar_estado() -> None:
     nucleo.guardar_config(config)
 
 
+_ram_telefono_mb: int | None = None
+
+
+def ram_telefono_mb() -> int:
+    """Memoria por teléfono según la RAM de esta PC (se calcula una vez)."""
+    global _ram_telefono_mb
+    if _ram_telefono_mb is None:
+        try:
+            _ram_telefono_mb = nucleo.revisar_pc()["ram_por_telefono_mb"]
+        except Exception:
+            _ram_telefono_mb = 1280
+    return _ram_telefono_mb
+
+
 def encender_telefono(avd: str, puerto: int, nombre: str = "",
                       correo: str = "", proxy: str = "", pais: str = "") -> str:
     serial = f"emulator-{puerto}"
+    nucleo.ajustar_ram_avd(avd, ram_telefono_mb())
     with candado:
         telefonos[serial] = {
             "nombre": nombre or avd, "correo": correo, "avd": avd,

@@ -322,7 +322,7 @@ hw.keyboard=yes
 hw.lcd.density=420
 hw.lcd.height=2400
 hw.lcd.width=1080
-hw.ramSize=2048
+hw.ramSize={ram}
 image.sysdir.1=system-images\\android-34\\google_apis\\x86_64\\
 PlayStore.enabled=no
 showDeviceFrame=no
@@ -343,13 +343,38 @@ def motor_instalado() -> bool:
     )
 
 
-def crear_avd(nombre: str) -> Path:
+def ram_recomendada_mb(ram_total_gb: float | None) -> int:
+    """Memoria por teléfono según la RAM de la PC: con 8 GB, tres teléfonos
+    de 2 GB saturan la máquina y no arrancan; con 1,25 GB caben y trabajan."""
+    if ram_total_gb is None:
+        return 1280
+    if ram_total_gb <= 8.5:
+        return 1280
+    if ram_total_gb <= 16.5:
+        return 1536
+    return 2048
+
+
+def ajustar_ram_avd(nombre: str, ram_mb: int) -> bool:
+    """Pone la memoria indicada en un teléfono ya creado (antes de encenderlo)."""
+    config = DIR_AVDS / f"{nombre}.avd" / "config.ini"
+    if not config.exists():
+        return False
+    texto = config.read_text(encoding="utf-8")
+    nuevo = re.sub(r"(?m)^hw\.ramSize=.*$", f"hw.ramSize={ram_mb}", texto)
+    if nuevo != texto:
+        config.write_text(nuevo, encoding="utf-8")
+    return True
+
+
+def crear_avd(nombre: str, ram_mb: int = 1280) -> Path:
     """Crea un teléfono virtual (AVD) sin necesitar Java ni Android Studio."""
     DIR_AVDS.mkdir(exist_ok=True)
     carpeta = DIR_AVDS / f"{nombre}.avd"
     carpeta.mkdir(exist_ok=True)
     (carpeta / "config.ini").write_text(
-        PLANTILLA_CONFIG_AVD.format(nombre=nombre), encoding="utf-8")
+        PLANTILLA_CONFIG_AVD.format(nombre=nombre, ram=ram_mb),
+        encoding="utf-8")
     (DIR_AVDS / f"{nombre}.ini").write_text(
         "avd.ini.encoding=UTF-8\n"
         f"path={carpeta}\n"
@@ -492,8 +517,15 @@ def interpretar_revision(texto: str) -> dict:
         veredicto += (" Ojo: te queda poca memoria libre "
                       f"({ram_libre} GB); cierra programas pesados y enciende "
                       "los teléfonos de uno en uno.")
+    ram_tel = ram_recomendada_mb(ram_total)
+    if ram_total is not None and ram_total <= 8.5:
+        gb_tel = f"{ram_tel / 1024:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        veredicto += (f" Tu PC tiene {ram_total} GB de memoria: cada teléfono "
+                      f"ahora usa {gb_tel} GB "
+                      "para que quepan los tres sin saturarla.")
     return {"virtualizacion": virtualizacion, "ram_total_gb": ram_total,
-            "ram_libre_gb": ram_libre, "veredicto": veredicto}
+            "ram_libre_gb": ram_libre, "ram_por_telefono_mb": ram_tel,
+            "veredicto": veredicto}
 
 
 def revisar_pc() -> dict:
