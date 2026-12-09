@@ -211,14 +211,20 @@ function crearCuadrito(t) {
       const lleva = minutos >= 1 ? `<br>(lleva ${Math.floor(minutos)} min)` : '';
       if (!tel.creando) {
         const motivo = tel.error ? `<br><small>${tel.error}</small>` : '';
-        esperando.innerHTML = 'Este teléfono no arrancó.' + motivo + '<br>' +
-          '<button id="reencender-' + t.serial + '">🔁 Encender de nuevo</button><br>' +
-          'Si vuelve a fallar, pulsa «🩺 Revisar mi PC» arriba.';
+        const titulo = tel.en_espera
+          ? 'En espera: tu PC tiene poca memoria libre.<br>Enciéndelo cuando el otro ya esté listo.'
+          : 'Este teléfono no arrancó.' + motivo;
+        esperando.innerHTML = titulo + '<br>' +
+          '<button id="reencender-' + t.serial + '">🔁 Encender</button><br>' +
+          'Si falla, pulsa «🩺 Revisar mi PC» arriba.';
         const boton = document.getElementById('reencender-' + t.serial);
         if (boton) boton.onclick = async () => {
-          esperando.innerHTML = 'Encendiendo de nuevo…';
+          esperando.innerHTML = 'Encendiendo…';
           await api('/api/reencender', {serial: t.serial});
         };
+      } else if (tel.progreso === 'respondiendo') {
+        esperando.innerHTML = 'Android ya responde: va por buen camino.' + lleva +
+          '<br>Terminando de cargar…';
       } else if (minutos > 5) {
         esperando.innerHTML = 'Está tardando más de lo normal.' + lleva + '<br>' +
           'Pulsa «🩺 Revisar mi PC» arriba: la Granja te dice si es la virtualización.';

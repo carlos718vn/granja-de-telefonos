@@ -84,7 +84,11 @@ def encender_telefono(avd: str, puerto: int, nombre: str = "",
                 if serial in telefonos:
                     telefonos[serial]["creando"] = False
             return
-        ok = nucleo.esperar_arranque(adb, serial)
+        def progreso(estado):
+            with candado:
+                if serial in telefonos:
+                    telefonos[serial]["progreso"] = estado
+        ok = nucleo.esperar_arranque(adb, serial, progreso=progreso)
         if ok:
             nucleo.aplicar_proxy(adb, serial, proxy)
             nucleo.aplicar_pais(adb, serial, pais)
@@ -118,9 +122,20 @@ def arrancar_guardados() -> None:
                          f"Teléfono {i + 1}", "", "", ""))
 
     def trabajo():
-        for avd, puerto, nombre, correo, proxy, pais in cola:
+        # Con poca memoria libre, solo enciende el primero: los demás
+        # esperan su turno con su botón, en vez de ahogar la PC entre todos.
+        solo_primero = False
+        try:
+            libre = nucleo.revisar_pc().get("ram_libre_gb")
+            solo_primero = libre is not None and libre < 3
+        except Exception:
+            solo_primero = False
+        for indice, (avd, puerto, nombre, correo, proxy, pais) in enumerate(cola):
+            if solo_primero and indice > 0:
+                registrar_apagado(avd, puerto, nombre, correo, proxy, pais)
+                continue
             serial = encender_telefono(avd, puerto, nombre, correo, proxy, pais)
-            limite = time.time() + 300
+            limite = time.time() + 900
             while time.time() < limite:
                 with candado:
                     estado = telefonos.get(serial, {})
@@ -128,6 +143,20 @@ def arrancar_guardados() -> None:
                     break
                 time.sleep(3)
     threading.Thread(target=trabajo, daemon=True).start()
+
+
+def registrar_apagado(avd: str, puerto: int, nombre: str = "",
+                      correo: str = "", proxy: str = "", pais: str = "") -> str:
+    """Deja el teléfono en el Muro sin encenderlo (espera su turno)."""
+    serial = f"emulator-{puerto}"
+    with candado:
+        telefonos[serial] = {
+            "nombre": nombre or avd, "correo": correo, "avd": avd,
+            "puerto": puerto, "proxy": proxy, "pais": pais,
+            "encendido": False, "creando": False, "en_espera": True,
+            "inicio": time.time(),
+        }
+    return serial
 
 
 def siguiente_puerto() -> int:

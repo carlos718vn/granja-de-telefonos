@@ -498,14 +498,22 @@ def aplicar_proxy(adb: "Adb", serial: str, proxy: str) -> None:
         pass
 
 
-def esperar_arranque(adb: "Adb", serial: str, timeout: int = 600) -> bool:
-    """Espera a que el teléfono termine de encender (boot completado)."""
+def esperar_arranque(adb: "Adb", serial: str, timeout: int = 900,
+                     progreso=None) -> bool:
+    """Espera a que el teléfono termine de encender (boot completado).
+
+    `progreso` recibe avisos para la pantalla: «respondiendo» cuando
+    Android ya contesta (va por buen camino) aunque aún no termine."""
     limite = time.time() + timeout
+    avisado = False
     while time.time() < limite:
         try:
             valor = adb.shell(serial, "getprop", "sys.boot_completed")
             if valor.strip() == "1":
                 return True
+            if not avisado and progreso is not None:
+                avisado = True
+                progreso("respondiendo")
         except Exception:
             pass
         time.sleep(3)
@@ -573,6 +581,8 @@ def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
                       "hipervisor de Windows», acepta y reinicia la PC.")
     elif acel_ok:
         veredicto += " La aceleración de los teléfonos está activa."
+    else:
+        veredicto += f" Aceleración: {acel_texto}."
     return {"virtualizacion": virtualizacion, "ram_total_gb": ram_total,
             "ram_libre_gb": ram_libre, "ram_por_telefono_mb": ram_tel,
             "aceleracion": acel_texto, "veredicto": veredicto}
@@ -591,7 +601,7 @@ def revisar_pc() -> dict:
     aceleracion = ""
     if motor_instalado():
         try:
-            ra = ejecutar([str(RUTA_EMULADOR), "-accel-check"], timeout=30)
+            ra = ejecutar([str(RUTA_EMULADOR), "-accel-check"], timeout=60)
             aceleracion = (ra.stdout or "") + (ra.stderr or "")
         except (OSError, subprocess.TimeoutExpired):
             aceleracion = ""
