@@ -535,6 +535,55 @@ def interpretar_aceleracion(texto: str) -> tuple[bool | None, str]:
     return None, texto.strip().splitlines()[-1][:120]
 
 
+NOMBRES_PROGRAMAS = {
+    "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox",
+    "whatsapp": "WhatsApp", "telegram": "Telegram", "spotify": "Spotify",
+    "discord": "Discord", "code": "VS Code", "winword": "Word",
+    "excel": "Excel", "powerpnt": "PowerPoint", "outlook": "Outlook",
+    "teams": "Teams", "ms-teams": "Teams", "zoom": "Zoom",
+    "obs64": "OBS", "capcut": "CapCut", "vlc": "VLC", "steam": "Steam",
+    "brave": "Brave", "opera": "Opera", "photoshop": "Photoshop",
+    "premiere pro": "Premiere", "adobe premiere pro": "Premiere",
+}
+
+# Programas que nunca se le pide cerrar al usuario: son de Windows o de la
+# propia Granja (cerrar el emulador o Python apagaría los teléfonos).
+PROGRAMAS_NO_CERRAR = {
+    "svchost", "dwm", "explorer", "system", "registry", "csrss",
+    "winlogon", "lsass", "services", "fontdrvhost", "sihost",
+    "taskhostw", "idle", "python", "pythonw", "powershell", "pwsh",
+    "adb", "emulator", "qemu-system-x86_64", "conhost", "ctfmon",
+    "spoolsv", "searchindexer", "wmiprvse", "audiodg", "smss",
+    "wininit", "lsaiso", "vmmem", "memory compression",
+}
+
+
+def interpretar_programas(valor: str) -> list[dict]:
+    """Lee la línea `programas=chrome:1820,msedge:640` (MB por programa)
+    y devuelve los que sí se pueden cerrar, con nombre legible, de mayor
+    a menor. Así el veredicto dice exactamente qué cerrar, sin adivinar."""
+    programas = []
+    for parte in valor.split(","):
+        if ":" not in parte:
+            continue
+        nombre, mb = parte.rsplit(":", 1)
+        nombre = nombre.strip().lower()
+        try:
+            mb = int(mb)
+        except ValueError:
+            continue
+        if not nombre or nombre in PROGRAMAS_NO_CERRAR or mb < 150:
+            continue
+        programas.append({"nombre": NOMBRES_PROGRAMAS.get(nombre, nombre),
+                          "mb": mb})
+    programas.sort(key=lambda p: p["mb"], reverse=True)
+    return programas[:3]
+
+
+def _gb_texto(mb: int) -> str:
+    return f"{mb / 1024:.1f}".replace(".", ",") + " GB"
+
+
 def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
     """Convierte la salida de PowerShell (clave=valor) en un diagnóstico claro."""
     datos = {}
@@ -542,6 +591,7 @@ def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
         if "=" in linea:
             clave, valor = linea.split("=", 1)
             datos[clave.strip().lower()] = valor.strip()
+    programas = interpretar_programas(datos.get("programas", ""))
     virt = datos.get("virtualizacion", "").lower()
     virtualizacion = True if virt == "true" else (False if virt == "false" else None)
     def _gb(clave):
@@ -564,8 +614,21 @@ def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
                      "a mano: Ctrl+Shift+Esc → Rendimiento → CPU → Virtualización.")
     if ram_libre is not None and ram_libre < 3:
         veredicto += (" Ojo: te queda poca memoria libre "
-                      f"({ram_libre} GB); cierra programas pesados y enciende "
-                      "los teléfonos de uno en uno.")
+                      f"({ram_libre} GB); enciende los teléfonos de uno en "
+                      "uno.")
+        if programas:
+            mayor = programas[0]
+            veredicto += (f" El programa que más memoria te está quitando "
+                          f"es {mayor['nombre']} ({_gb_texto(mayor['mb'])}): "
+                          "ciérralo y esa memoria queda libre para los "
+                          "teléfonos.")
+            if len(programas) > 1 and programas[1]["mb"] >= 400:
+                segundo = programas[1]
+                veredicto += (f" El segundo es {segundo['nombre']} "
+                              f"({_gb_texto(segundo['mb'])}); ciérralo "
+                              "también si puedes.")
+        else:
+            veredicto += " Cierra los programas pesados que tengas abiertos."
     ram_tel = ram_recomendada_mb(ram_total)
     if ram_total is not None and ram_total <= 8.5:
         gb_tel = f"{ram_tel / 1024:.2f}".rstrip("0").rstrip(".").replace(".", ",")
@@ -585,7 +648,8 @@ def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
         veredicto += f" Aceleración: {acel_texto}."
     return {"virtualizacion": virtualizacion, "ram_total_gb": ram_total,
             "ram_libre_gb": ram_libre, "ram_por_telefono_mb": ram_tel,
-            "aceleracion": acel_texto, "veredicto": veredicto}
+            "aceleracion": acel_texto, "veredicto": veredicto,
+            "programas_pesados": programas}
 
 
 def revisar_pc() -> dict:
@@ -596,7 +660,15 @@ def revisar_pc() -> dict:
         "$os = Get-CimInstance Win32_OperatingSystem; "
         "\"virtualizacion=$($p.VirtualizationFirmwareEnabled)\"; "
         "\"ram_total_kb=$($os.TotalVisibleMemorySize)\"; "
-        "\"ram_libre_kb=$($os.FreePhysicalMemory)\""
+        "\"ram_libre_kb=$($os.FreePhysicalMemory)\"; "
+        # Los programas que más memoria usan (sumados por nombre), para
+        # que el veredicto diga exactamente cuál cerrar.
+        "$top = Get-Process | Group-Object ProcessName | ForEach-Object { "
+        "[PSCustomObject]@{ n = $_.Name; mb = [math]::Round("
+        "($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1MB) } } | "
+        "Sort-Object mb -Descending | Select-Object -First 6 | "
+        "ForEach-Object { \"$($_.n):$($_.mb)\" }; "
+        "\"programas=\" + ($top -join ',')"
     )
     aceleracion = ""
     if motor_instalado():
