@@ -524,6 +524,12 @@ def interpretar_aceleracion(texto: str) -> tuple[bool | None, str]:
     """Lee la salida de `emulator -accel-check`: sin aceleración (WHPX o
     AEHD) los teléfonos tardan una eternidad o no arrancan."""
     bajo = texto.lower()
+    lineas = [l.strip() for l in texto.splitlines() if l.strip()]
+    codigo = lineas[1] if len(lineas) > 1 and lineas[0].lower().startswith("accel") else ""
+    if codigo == "0":
+        return True, "aceleración activa"
+    if codigo and codigo != "0":
+        return False, "sin aceleración"
     if "is installed and usable" in bajo or "whpx" in bajo and "usable" in bajo:
         return True, "aceleración activa"
     if "aehd" in bajo and ("usable" in bajo or "installed" in bajo):
@@ -648,8 +654,8 @@ def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
         veredicto += f" Aceleración: {acel_texto}."
     return {"virtualizacion": virtualizacion, "ram_total_gb": ram_total,
             "ram_libre_gb": ram_libre, "ram_por_telefono_mb": ram_tel,
-            "aceleracion": acel_texto, "veredicto": veredicto,
-            "programas_pesados": programas}
+            "aceleracion": acel_texto, "aceleracion_ok": acel_ok,
+            "veredicto": veredicto, "programas_pesados": programas}
 
 
 def revisar_pc() -> dict:
@@ -682,6 +688,55 @@ def revisar_pc() -> dict:
         return interpretar_revision(r.stdout, aceleracion)
     except (OSError, subprocess.TimeoutExpired):
         return interpretar_revision("", aceleracion)
+
+
+def activar_aceleracion() -> dict:
+    """Activa la Plataforma de hipervisor de Windows (WHPX), la aceleración
+    que los teléfonos necesitan para arrancar rápido. Pide permiso de
+    administrador (Windows muestra su aviso) y requiere reiniciar la PC."""
+    if os.name != "nt":
+        return {"ok": False, "mensaje": "Esto solo aplica en Windows."}
+    resultado = BASE / "registros" / "aceleracion.txt"
+    resultado.parent.mkdir(exist_ok=True)
+    try:
+        resultado.unlink(missing_ok=True)
+    except OSError:
+        pass
+    guion = (
+        "try { "
+        "Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform "
+        "-All -NoRestart | Out-Null; "
+        "Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform "
+        "-All -NoRestart | Out-Null; "
+        f"'ok' | Out-File -FilePath '{resultado}' -Encoding utf8 "
+        "} catch { "
+        f"(\"error: \" + $_.Exception.Message) | Out-File -FilePath '{resultado}' -Encoding utf8 "
+        "}"
+    )
+    try:
+        ejecutar(
+            ["powershell", "-NoProfile", "-Command",
+             "Start-Process powershell -Verb RunAs -Wait -ArgumentList "
+             f"'-NoProfile','-Command','{guion}'"],
+            timeout=600)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ok": False,
+                "mensaje": "No se pudo completar. Si Windows pidió permiso y "
+                           "pulsaste «No», inténtalo otra vez y pulsa «Sí»."}
+    texto = ""
+    if resultado.exists():
+        texto = resultado.read_text(encoding="utf-8", errors="replace").strip()
+    if texto.startswith("ok"):
+        return {"ok": True,
+                "mensaje": "Aceleración activada. Ahora REINICIA la PC y "
+                           "vuelve a abrir la Granja: los teléfonos van a "
+                           "encender en 1 o 2 minutos."}
+    return {"ok": False,
+            "mensaje": "Windows no dejó activarla automáticamente"
+                       + (f" ({texto[:160]})" if texto else "")
+                       + ". Actívala a mano: busca «Activar o desactivar las "
+                         "características de Windows», marca «Plataforma de "
+                         "hipervisor de Windows», acepta y reinicia la PC."}
 
 
 def apagar_emulador(adb: "Adb", serial: str) -> None:

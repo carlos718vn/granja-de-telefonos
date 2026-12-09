@@ -298,6 +298,21 @@ document.getElementById('revisar-pc').onclick = async () => {
     ? `<br>Memoria: ${r.ram_libre_gb} GB libres de ${r.ram_total_gb} GB.` : '';
   caja.innerHTML = '🩺 <b>Revisión de tu PC</b><br>' + r.veredicto + ram;
   log('Revisión de PC: ' + r.veredicto);
+  if (r.aceleracion_ok === false) {
+    const boton = document.createElement('button');
+    boton.textContent = '⚡ Activar aceleración (una sola vez)';
+    boton.onclick = async () => {
+      if (!confirm('Windows te va a pedir permiso: pulsa «Sí». ' +
+                   'Después hay que reiniciar la PC una vez. ¿Seguimos?')) return;
+      boton.disabled = true;
+      boton.textContent = '⚡ Activando… acepta el aviso de Windows';
+      const res = await api('/api/activar-aceleracion', {});
+      caja.innerHTML += '<br><b>' + res.mensaje + '</b>';
+      log(res.mensaje);
+    };
+    caja.appendChild(document.createElement('br'));
+    caja.appendChild(boton);
+  }
 };
 document.getElementById('buscar-actualizacion').onclick = async () => {
   log('Buscando actualización…');

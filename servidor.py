@@ -386,6 +386,8 @@ class Manejador(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             else:
                 self._json({"ok": False})
+        elif ruta == "/api/activar-aceleracion":
+            self._json(nucleo.activar_aceleracion())
         elif ruta == "/api/revisar-pc":
             self._json({"ok": True, **nucleo.revisar_pc()})
         elif ruta == "/api/actualizar":
