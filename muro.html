@@ -63,11 +63,13 @@
     </label>
     <select id="secuencia"></select>
     <button class="secundario" id="ejecutar-secuencia">▶ Secuencia en todos</button>
+    <button class="secundario" id="revisar-pc">🩺 Revisar mi PC</button>
     <button class="secundario" id="buscar-actualizacion">🔄 Buscar actualización</button>
     <button class="secundario" id="cerrar-granja">⏻ Cerrar la Granja</button>
   </div>
 </header>
 
+<div id="diagnostico" style="display:none;margin:10px;padding:12px 14px;border-radius:10px;background:#1e2a1e;border:1px solid #3a5a3a;font-size:15px;line-height:1.5"></div>
 <div id="muro"></div>
 <div class="vacio" id="vacio">Todavía no hay teléfonos. Pulsa «Agregar teléfono».</div>
 <div id="registro"></div>
@@ -201,16 +203,22 @@ function crearCuadrito(t) {
     actualizarVacio();
   };
 
-  const creadoEn = Date.now();
-  div._refrescar = () => {
-    if (!t.encendido) {
-      const minutos = (Date.now() - creadoEn) / 60000;
-      if (minutos > 5) {
-        esperando.innerHTML = 'Está tardando más de lo normal.<br>' +
-          'Revisa la virtualización: Ctrl+Shift+Esc → Rendimiento → CPU.<br>' +
-          'Si dice «Deshabilitada», hay que activarla una sola vez.';
+  div._refrescar = (actual) => {
+    const tel = actual || t;
+    if (!tel.encendido) {
+      const inicio = tel.inicio ? tel.inicio * 1000 : Date.now();
+      const minutos = (Date.now() - inicio) / 60000;
+      const lleva = minutos >= 1 ? `<br>(lleva ${Math.floor(minutos)} min)` : '';
+      if (!tel.creando) {
+        esperando.innerHTML = 'Este teléfono no arrancó.<br>' +
+          'Pulsa «🩺 Revisar mi PC» arriba y dime qué dice.';
+      } else if (minutos > 5) {
+        esperando.innerHTML = 'Está tardando más de lo normal.' + lleva + '<br>' +
+          'Pulsa «🩺 Revisar mi PC» arriba: la Granja te dice si es la virtualización.';
       } else if (minutos > 2) {
-        esperando.innerHTML = 'Sigue encendiendo…<br>la primera vez crea su disco y tarda más';
+        esperando.innerHTML = 'Sigue encendiendo…' + lleva + '<br>la primera vez crea su disco y tarda más';
+      } else {
+        esperando.innerHTML = 'Encendiendo el teléfono…' + lleva + '<br>la primera vez puede tardar varios minutos';
       }
       return;
     }
@@ -245,7 +253,7 @@ async function refrescarEstado() {
       if (t.encendido && (!anterior || !anterior.encendido)) {
         log(`📱 ${t.nombre} encendido y listo`);
       }
-      div._refrescar && div._refrescar();
+      div._refrescar && div._refrescar(t);
     }
     const sel = document.getElementById('secuencia');
     if (sel.options.length !== datos.secuencias.length) {
@@ -267,6 +275,16 @@ document.getElementById('cerrar-granja').onclick = async () => {
   document.body.innerHTML = '<div class="vacio">Granja cerrada. ' +
     'Puedes cerrar esta ventana. Para abrirla otra vez, usa el ícono ' +
     '«Granja de Teléfonos» de tu Escritorio.</div>';
+};
+document.getElementById('revisar-pc').onclick = async () => {
+  const caja = document.getElementById('diagnostico');
+  caja.style.display = 'block';
+  caja.textContent = '🩺 Revisando tu PC…';
+  const r = await api('/api/revisar-pc', {});
+  const ram = (r.ram_total_gb != null)
+    ? `<br>Memoria: ${r.ram_libre_gb} GB libres de ${r.ram_total_gb} GB.` : '';
+  caja.innerHTML = '🩺 <b>Revisión de tu PC</b><br>' + r.veredicto + ram;
+  log('Revisión de PC: ' + r.veredicto);
 };
 document.getElementById('buscar-actualizacion').onclick = async () => {
   log('Buscando actualización…');

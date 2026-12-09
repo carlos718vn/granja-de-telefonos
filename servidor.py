@@ -58,7 +58,7 @@ def encender_telefono(avd: str, puerto: int, nombre: str = "",
         telefonos[serial] = {
             "nombre": nombre or avd, "correo": correo, "avd": avd,
             "puerto": puerto, "proxy": proxy, "pais": pais,
-            "encendido": False, "creando": True,
+            "encendido": False, "creando": True, "inicio": time.time(),
         }
     def trabajo():
         try:
@@ -328,6 +328,8 @@ class Manejador(BaseHTTPRequestHandler):
                 time.sleep(1)
                 os._exit(0)
             threading.Thread(target=apagado, daemon=True).start()
+        elif ruta == "/api/revisar-pc":
+            self._json({"ok": True, **nucleo.revisar_pc()})
         elif ruta == "/api/actualizar":
             import actualizador
             hay, remota = actualizador.hay_actualizacion()

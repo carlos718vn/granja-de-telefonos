@@ -461,6 +461,58 @@ def esperar_arranque(adb: "Adb", serial: str, timeout: int = 240) -> bool:
     return False
 
 
+def interpretar_revision(texto: str) -> dict:
+    """Convierte la salida de PowerShell (clave=valor) en un diagnóstico claro."""
+    datos = {}
+    for linea in texto.splitlines():
+        if "=" in linea:
+            clave, valor = linea.split("=", 1)
+            datos[clave.strip().lower()] = valor.strip()
+    virt = datos.get("virtualizacion", "").lower()
+    virtualizacion = True if virt == "true" else (False if virt == "false" else None)
+    def _gb(clave):
+        try:
+            return round(int(datos[clave]) / 1024 / 1024, 1)
+        except (KeyError, ValueError):
+            return None
+    ram_total = _gb("ram_total_kb")
+    ram_libre = _gb("ram_libre_kb")
+    if virtualizacion is False:
+        veredicto = ("La virtualización está DESHABILITADA: por eso los teléfonos "
+                     "tardan tanto o no encienden. Hay que activarla una sola vez "
+                     "en la BIOS/UEFI de la PC (opción VT-x, AMD-V o SVM).")
+    elif virtualizacion is True:
+        veredicto = ("La virtualización está HABILITADA: tu PC sí puede con los "
+                     "teléfonos. La primera vez cada uno tarda varios minutos "
+                     "creando su disco; después encienden más rápido.")
+    else:
+        veredicto = ("No pude leer la virtualización automáticamente. Revísala "
+                     "a mano: Ctrl+Shift+Esc → Rendimiento → CPU → Virtualización.")
+    if ram_libre is not None and ram_libre < 3:
+        veredicto += (" Ojo: te queda poca memoria libre "
+                      f"({ram_libre} GB); cierra programas pesados y enciende "
+                      "los teléfonos de uno en uno.")
+    return {"virtualizacion": virtualizacion, "ram_total_gb": ram_total,
+            "ram_libre_gb": ram_libre, "veredicto": veredicto}
+
+
+def revisar_pc() -> dict:
+    """Revisa virtualización y memoria de la PC (Windows) sin que el usuario
+    tenga que buscar nada: un clic y la Granja le dice qué pasa."""
+    guion = (
+        "$p = Get-CimInstance Win32_Processor | Select-Object -First 1; "
+        "$os = Get-CimInstance Win32_OperatingSystem; "
+        "\"virtualizacion=$($p.VirtualizationFirmwareEnabled)\"; "
+        "\"ram_total_kb=$($os.TotalVisibleMemorySize)\"; "
+        "\"ram_libre_kb=$($os.FreePhysicalMemory)\""
+    )
+    try:
+        r = ejecutar(["powershell", "-NoProfile", "-Command", guion], timeout=30)
+        return interpretar_revision(r.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        return interpretar_revision("")
+
+
 def apagar_emulador(adb: "Adb", serial: str) -> None:
     try:
         ejecutar(adb._cmd(serial, "emu", "kill"), timeout=15)
