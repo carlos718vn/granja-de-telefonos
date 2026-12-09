@@ -92,6 +92,8 @@ def encender_telefono(avd: str, puerto: int, nombre: str = "",
             if serial in telefonos:
                 telefonos[serial]["encendido"] = ok
                 telefonos[serial]["creando"] = False
+                telefonos[serial]["error"] = (
+                    "" if ok else nucleo.ultimo_error_emulador(avd))
         registrar(f"{avd} ({serial}): {'encendido' if ok else 'no arrancó'}")
         guardar_estado()
     threading.Thread(target=trabajo, daemon=True).start()
@@ -343,6 +345,18 @@ class Manejador(BaseHTTPRequestHandler):
                 time.sleep(1)
                 os._exit(0)
             threading.Thread(target=apagado, daemon=True).start()
+        elif ruta == "/api/reencender":
+            serial = datos.get("serial", "")
+            with candado:
+                t = dict(telefonos.get(serial, {}))
+            if t:
+                nucleo.apagar_emulador(adb, serial)
+                encender_telefono(t["avd"], int(t["puerto"]), t.get("nombre", ""),
+                                  t.get("correo", ""), t.get("proxy", ""),
+                                  t.get("pais", ""))
+                self._json({"ok": True})
+            else:
+                self._json({"ok": False})
         elif ruta == "/api/revisar-pc":
             self._json({"ok": True, **nucleo.revisar_pc()})
         elif ruta == "/api/actualizar":

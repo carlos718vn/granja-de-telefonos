@@ -406,11 +406,37 @@ def lanzar_emulador(nombre: str, puerto: int, proxy: str = "") -> subprocess.Pop
                "-no-boot-anim", "-netdelay", "none", "-netspeed", "full"]
     if proxy.strip():
         comando += ["-http-proxy", proxy.strip()]
+    registro = ruta_registro_emulador(nombre)
+    registro.parent.mkdir(exist_ok=True)
+    salida = open(registro, "wb")
     return subprocess.Popen(
         comando,
-        env=entorno, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=entorno, stdout=salida, stderr=subprocess.STDOUT,
         **_sin_ventana(),
     )
+
+
+def ruta_registro_emulador(nombre: str) -> Path:
+    return BASE / "registros" / f"{nombre}.log"
+
+
+def ultimo_error_emulador(nombre: str) -> str:
+    """Últimas líneas útiles del registro del emulador, para decirle al
+    usuario por qué un teléfono no arrancó, en vez de dejarlo adivinando."""
+    registro = ruta_registro_emulador(nombre)
+    if not registro.exists():
+        return ""
+    try:
+        lineas = registro.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    utiles = [l.strip() for l in lineas if l.strip()]
+    claves = ("error", "fatal", "failed", "cannot", "unable", "denied",
+              "not found", "no such", "exited")
+    con_clave = [l for l in utiles if any(c in l.lower() for c in claves)]
+    elegidas = (con_clave or utiles)[-2:]
+    texto = " ".join(elegidas)
+    return texto[:300]
 
 
 # País por teléfono: ubicación GPS, zona horaria e idioma que acompañan
@@ -472,7 +498,7 @@ def aplicar_proxy(adb: "Adb", serial: str, proxy: str) -> None:
         pass
 
 
-def esperar_arranque(adb: "Adb", serial: str, timeout: int = 240) -> bool:
+def esperar_arranque(adb: "Adb", serial: str, timeout: int = 600) -> bool:
     """Espera a que el teléfono termine de encender (boot completado)."""
     limite = time.time() + timeout
     while time.time() < limite:
@@ -486,7 +512,22 @@ def esperar_arranque(adb: "Adb", serial: str, timeout: int = 240) -> bool:
     return False
 
 
-def interpretar_revision(texto: str) -> dict:
+def interpretar_aceleracion(texto: str) -> tuple[bool | None, str]:
+    """Lee la salida de `emulator -accel-check`: sin aceleración (WHPX o
+    AEHD) los teléfonos tardan una eternidad o no arrancan."""
+    bajo = texto.lower()
+    if "is installed and usable" in bajo or "whpx" in bajo and "usable" in bajo:
+        return True, "aceleración activa"
+    if "aehd" in bajo and ("usable" in bajo or "installed" in bajo):
+        return True, "aceleración activa (AEHD)"
+    if "not installed" in bajo or "not usable" in bajo or "no accelerator" in bajo:
+        return False, "sin aceleración"
+    if not texto.strip():
+        return None, "no se pudo comprobar"
+    return None, texto.strip().splitlines()[-1][:120]
+
+
+def interpretar_revision(texto: str, aceleracion: str = "") -> dict:
     """Convierte la salida de PowerShell (clave=valor) en un diagnóstico claro."""
     datos = {}
     for linea in texto.splitlines():
@@ -523,9 +564,18 @@ def interpretar_revision(texto: str) -> dict:
         veredicto += (f" Tu PC tiene {ram_total} GB de memoria: cada teléfono "
                       f"ahora usa {gb_tel} GB "
                       "para que quepan los tres sin saturarla.")
+    acel_ok, acel_texto = interpretar_aceleracion(aceleracion)
+    if acel_ok is False:
+        veredicto += (" Falta la aceleración de Windows (WHPX): sin ella los "
+                      "teléfonos tardan muchísimo o no arrancan. Se activa una "
+                      "sola vez: busca «Activar o desactivar las "
+                      "características de Windows», marca «Plataforma de "
+                      "hipervisor de Windows», acepta y reinicia la PC.")
+    elif acel_ok:
+        veredicto += " La aceleración de los teléfonos está activa."
     return {"virtualizacion": virtualizacion, "ram_total_gb": ram_total,
             "ram_libre_gb": ram_libre, "ram_por_telefono_mb": ram_tel,
-            "veredicto": veredicto}
+            "aceleracion": acel_texto, "veredicto": veredicto}
 
 
 def revisar_pc() -> dict:
@@ -538,11 +588,18 @@ def revisar_pc() -> dict:
         "\"ram_total_kb=$($os.TotalVisibleMemorySize)\"; "
         "\"ram_libre_kb=$($os.FreePhysicalMemory)\""
     )
+    aceleracion = ""
+    if motor_instalado():
+        try:
+            ra = ejecutar([str(RUTA_EMULADOR), "-accel-check"], timeout=30)
+            aceleracion = (ra.stdout or "") + (ra.stderr or "")
+        except (OSError, subprocess.TimeoutExpired):
+            aceleracion = ""
     try:
         r = ejecutar(["powershell", "-NoProfile", "-Command", guion], timeout=30)
-        return interpretar_revision(r.stdout)
+        return interpretar_revision(r.stdout, aceleracion)
     except (OSError, subprocess.TimeoutExpired):
-        return interpretar_revision("")
+        return interpretar_revision("", aceleracion)
 
 
 def apagar_emulador(adb: "Adb", serial: str) -> None:

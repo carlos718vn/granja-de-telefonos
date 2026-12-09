@@ -210,8 +210,15 @@ function crearCuadrito(t) {
       const minutos = (Date.now() - inicio) / 60000;
       const lleva = minutos >= 1 ? `<br>(lleva ${Math.floor(minutos)} min)` : '';
       if (!tel.creando) {
-        esperando.innerHTML = 'Este teléfono no arrancó.<br>' +
-          'Pulsa «🩺 Revisar mi PC» arriba y dime qué dice.';
+        const motivo = tel.error ? `<br><small>${tel.error}</small>` : '';
+        esperando.innerHTML = 'Este teléfono no arrancó.' + motivo + '<br>' +
+          '<button id="reencender-' + t.serial + '">🔁 Encender de nuevo</button><br>' +
+          'Si vuelve a fallar, pulsa «🩺 Revisar mi PC» arriba.';
+        const boton = document.getElementById('reencender-' + t.serial);
+        if (boton) boton.onclick = async () => {
+          esperando.innerHTML = 'Encendiendo de nuevo…';
+          await api('/api/reencender', {serial: t.serial});
+        };
       } else if (minutos > 5) {
         esperando.innerHTML = 'Está tardando más de lo normal.' + lleva + '<br>' +
           'Pulsa «🩺 Revisar mi PC» arriba: la Granja te dice si es la virtualización.';
